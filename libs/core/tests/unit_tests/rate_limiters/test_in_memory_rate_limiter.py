@@ -108,3 +108,31 @@ async def test_async_wait_max_bucket_size() -> None:
         # Assert that sync wait can proceed without blocking
         # since we have enough tokens
         await rate_limiter.aacquire(blocking=True)
+
+
+def test_sync_rate_above_check_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rate above `1 / check_every_n_seconds` is not capped by the check interval."""
+    rate_limiter = InMemoryRateLimiter(requests_per_second=50)
+    with freeze_time("2023-01-01 00:00:00") as frozen_time:
+        monkeypatch.setattr("langchain_core.rate_limiters.time.sleep", frozen_time.tick)
+        start = time.monotonic()
+        for _ in range(50):
+            rate_limiter.acquire()
+        # 50 requests at 50 per second, not 10 per second (5 seconds).
+        assert time.monotonic() - start < 2
+
+
+async def test_async_rate_above_check_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rate_limiter = InMemoryRateLimiter(requests_per_second=50)
+    with freeze_time("2023-01-01 00:00:00") as frozen_time:
+
+        async def fake_sleep(seconds: float) -> None:
+            frozen_time.tick(seconds)
+
+        monkeypatch.setattr("langchain_core.rate_limiters.asyncio.sleep", fake_sleep)
+        start = time.monotonic()
+        for _ in range(50):
+            await rate_limiter.aacquire()
+        assert time.monotonic() - start < 2

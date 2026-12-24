@@ -197,9 +197,8 @@ def test_rate_limit_skips_cache() -> None:
     tic = time.time()
     model.invoke("foo")
     toc = time.time()
-    # Should be larger than check every n seconds since the token bucket starts
-    # with 0 tokens.
-    assert 0.1 < toc - tic < 0.2
+    # The bucket starts empty and holds one token, which takes 0.05 seconds.
+    assert 0.05 < toc - tic < 0.2
 
     for _ in range(2):
         # Cache hits
@@ -260,9 +259,8 @@ async def test_rate_limit_skips_cache_async(output_version: str) -> None:
     tic = time.time()
     await model.ainvoke("foo")
     toc = time.time()
-    # Should be larger than check every n seconds since the token bucket starts
-    # with 0 tokens.
-    assert 0.1 < toc - tic < 0.2
+    # The bucket starts empty and holds one token, which takes 0.05 seconds.
+    assert 0.05 < toc - tic < 0.2
 
     for _ in range(2):
         # Cache hits

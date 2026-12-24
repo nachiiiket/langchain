@@ -194,6 +194,18 @@ class InMemoryRateLimiter(BaseRateLimiter):
 
             return False
 
+    def _wait_time(self) -> float:
+        """Time to sleep before trying to consume a token again.
+
+        Tokens earned beyond `max_bucket_size` are dropped, so sleeping longer than
+        the bucket takes to fill would cap the rate at
+        `max_bucket_size / check_every_n_seconds` (10 per second by default).
+        """
+        if self.requests_per_second > 0:
+            fill_time = self.max_bucket_size / self.requests_per_second
+            return min(self.check_every_n_seconds, fill_time)
+        return self.check_every_n_seconds
+
     @override
     def acquire(self, *, blocking: bool = True) -> bool:
         """Attempt to acquire a token from the rate limiter.
@@ -216,7 +228,7 @@ class InMemoryRateLimiter(BaseRateLimiter):
             return self._consume()
 
         while not self._consume():
-            time.sleep(self.check_every_n_seconds)
+            time.sleep(self._wait_time())
 
         return True
 
@@ -248,7 +260,7 @@ class InMemoryRateLimiter(BaseRateLimiter):
             # since the tokens are managed by the rate limiter itself.
             # It needs to wake up to re-fill the tokens.
             # https://docs.astral.sh/ruff/rules/async-busy-wait/
-            await asyncio.sleep(self.check_every_n_seconds)
+            await asyncio.sleep(self._wait_time())
         return True
 
 
