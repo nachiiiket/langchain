@@ -107,6 +107,41 @@ async def test_local_cache_async() -> None:
         set_llm_cache(None)
 
 
+def test_cache_hit_gets_its_own_message_id() -> None:
+    """Each cache hit is a new reply, with its own run's message id."""
+    cache = InMemoryCache()
+    chat_model = FakeListChatModel(cache=cache, responses=["hello", "goodbye"])
+    first = chat_model.invoke("How are you?")
+    second = chat_model.invoke("How are you?")
+    assert second.content == "hello"
+    assert second.id is not None
+    assert second.id.startswith("lc_run-")
+    assert second.id != first.id
+    # The cached message is not changed by the hit.
+    cached = next(iter(cache._cache.values()))[0]
+    assert isinstance(cached, ChatGeneration)
+    assert cached.message.id == first.id
+
+
+async def test_cache_hit_gets_its_own_message_id_async() -> None:
+    cache = InMemoryCache()
+    chat_model = FakeListChatModel(cache=cache, responses=["hello", "goodbye"])
+    first = await chat_model.ainvoke("How are you?")
+    second = await chat_model.ainvoke("How are you?")
+    assert second.content == "hello"
+    assert second.id != first.id
+
+
+def test_cache_hit_keeps_provider_message_id() -> None:
+    """An id the provider assigned stays the same on a cache hit."""
+    cache = InMemoryCache()
+    chat_model = GenericFakeChatModel(
+        cache=cache, messages=iter([AIMessage(content="hello", id="msg_123")])
+    )
+    assert chat_model.invoke("How are you?").id == "msg_123"
+    assert chat_model.invoke("How are you?").id == "msg_123"
+
+
 def test_global_cache_sync() -> None:
     """Test that the global cache gets populated when cache = True."""
     global_cache = InMemoryCache()

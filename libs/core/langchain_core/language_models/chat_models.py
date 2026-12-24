@@ -127,6 +127,32 @@ def _provider_message_id(message_id: str | None) -> str | None:
     return None
 
 
+def _with_reply_ids(
+    generations: list[ChatGeneration],
+    run_manager: CallbackManagerForLLMRun | AsyncCallbackManagerForLLMRun | None,
+) -> list[ChatGeneration]:
+    """Give each cached reply this run's message id, as a fresh call does.
+
+    The cache keeps the first run's message; returning it unchanged makes every
+    cache hit share one id, so a message list keyed by id keeps only one reply.
+    Provider-assigned ids are kept.
+    """
+    if run_manager is None:
+        return generations
+    return [
+        gen.model_copy(
+            update={
+                "message": gen.message.model_copy(
+                    update={"id": f"{LC_ID_PREFIX}-{run_manager.run_id}-{idx}"}
+                )
+            }
+        )
+        if _provider_message_id(gen.message.id) is None
+        else gen
+        for idx, gen in enumerate(generations)
+    ]
+
+
 def _needs_reply_id(message_id: str | None) -> bool:
     """Return whether core should set a reply's id.
 
@@ -2142,6 +2168,9 @@ class BaseChatModel(BaseLanguageModel[AIMessage], ABC):
                 cache_val = llm_cache.lookup(prompt, llm_string)
                 if isinstance(cache_val, list):
                     converted_generations = self._convert_cached_generations(cache_val)
+                    converted_generations = _with_reply_ids(
+                        converted_generations, run_manager
+                    )
                     self._replay_v2_events_for_cache_hit(
                         converted_generations,
                         run_manager=run_manager,
@@ -2313,6 +2342,9 @@ class BaseChatModel(BaseLanguageModel[AIMessage], ABC):
                 cache_val = await llm_cache.alookup(prompt, llm_string)
                 if isinstance(cache_val, list):
                     converted_generations = self._convert_cached_generations(cache_val)
+                    converted_generations = _with_reply_ids(
+                        converted_generations, run_manager
+                    )
                     await self._areplay_v2_events_for_cache_hit(
                         converted_generations,
                         run_manager=run_manager,
