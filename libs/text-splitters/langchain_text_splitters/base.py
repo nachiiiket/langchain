@@ -513,15 +513,35 @@ def split_text_on_tokens(*, text: str, tokenizer: Tokenizer) -> list[str]:
         msg = "tokens_per_chunk must be greater than chunk_overlap"
         raise ValueError(msg)
 
+    # A byte-level token can hold part of a multi-byte character (CJK, emoji,
+    # accents). Cutting there decodes to U+FFFD, so cuts move to the nearest
+    # token that ends a character, unless the text itself contains U+FFFD.
+    clean_cuts = "\ufffd" not in text
     while start_idx < len(input_ids):
         cur_idx = min(start_idx + tokenizer.tokens_per_chunk, len(input_ids))
-        chunk_ids = input_ids[start_idx:cur_idx]
-        if not chunk_ids:
-            break
-        decoded = tokenizer.decode(chunk_ids)
+        decoded = tokenizer.decode(input_ids[start_idx:cur_idx])
+        # Keep more than the overlap so the next chunk still moves forward.
+        while (
+            clean_cuts
+            and cur_idx < len(input_ids)
+            and cur_idx - start_idx > tokenizer.chunk_overlap + 1
+            and decoded.endswith("\ufffd")
+        ):
+            cur_idx -= 1
+            decoded = tokenizer.decode(input_ids[start_idx:cur_idx])
         if decoded:
             splits.append(decoded)
         if cur_idx == len(input_ids):
             break
-        start_idx += tokenizer.tokens_per_chunk - tokenizer.chunk_overlap
+        start_idx = cur_idx - tokenizer.chunk_overlap
+        # Shorten the overlap rather than start inside a character. A character
+        # is at most 4 bytes, so 4 tokens show whether one starts here.
+        while (
+            clean_cuts
+            and start_idx < cur_idx
+            and tokenizer.decode(input_ids[start_idx : start_idx + 4]).startswith(
+                "\ufffd"
+            )
+        ):
+            start_idx += 1
     return splits

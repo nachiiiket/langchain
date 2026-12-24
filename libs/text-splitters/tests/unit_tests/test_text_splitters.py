@@ -3127,6 +3127,30 @@ def test_decode_returns_no_chunks() -> None:
     assert output == expected_output
 
 
+@pytest.mark.parametrize(
+    ("tokens_per_chunk", "chunk_overlap"), [(8, 0), (8, 3), (12, 5)]
+)
+def test_split_text_on_tokens_keeps_multibyte_characters(
+    tokens_per_chunk: int, chunk_overlap: int
+) -> None:
+    """Chunks do not cut a character whose bytes span several tokens."""
+    text = "東京は日本の首都です。🎉 Café déjà vu!"
+    tokenizer = Tokenizer(
+        chunk_overlap=chunk_overlap,
+        tokens_per_chunk=tokens_per_chunk,
+        decode=lambda ids: bytes(ids).decode("utf-8", errors="replace"),
+        encode=lambda s: list(s.encode("utf-8")),
+    )
+    output = split_text_on_tokens(text=text, tokenizer=tokenizer)
+    assert all("\ufffd" not in chunk for chunk in output)
+    assert all(len(chunk.encode("utf-8")) <= tokens_per_chunk for chunk in output)
+    if chunk_overlap == 0:
+        assert "".join(output) == text
+    else:
+        assert output[0] == text[: len(output[0])]
+        assert text.endswith(output[-1])
+
+
 @pytest.mark.requires("bs4")
 @pytest.mark.requires("lxml")
 def test_section_aware_happy_path_splitting_based_on_header_1_2() -> None:
